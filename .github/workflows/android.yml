@@ -4,7 +4,7 @@ name: Application Android CANAAN
 # puis la publie dans « Releases » : https://github.com/<compte>/<dépôt>/releases/latest
 on:
   push:
-    branches: [main]
+    branches: [main, "essai/**"]
   workflow_dispatch:
 
 permissions:
@@ -37,15 +37,22 @@ jobs:
           gradle-version: "8.14.3"
 
       - name: Adresse du site
+        id: host
         run: |
           host=$(sed -n 's/^canaanHost=//p' gradle.properties | tr -d '[:space:]')
           if [ -z "$host" ] || [ "$host" = "A_RENSEIGNER" ]; then
-            echo "::error::Renseignez l'adresse publiée du site CANAAN (canaanHost) dans gradle.properties."
-            exit 1
+            if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+              echo "::warning::Adresse publiée du site CANAAN non renseignée (canaanHost dans gradle.properties) : rien n'est construit."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # Branche essai/… : construction de contrôle avec une adresse fictive, jamais publiée.
+            host=example.org
           fi
           echo "CANAAN_HOST=$host" >> "$GITHUB_ENV"
 
       - name: Clé de signature
+        if: steps.host.outputs.skip != 'true'
         id: signing
         env:
           SIGNING_KEY: ${{ secrets.CANAAN_SIGNING_KEY }}
@@ -75,12 +82,15 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Construction
+        if: steps.host.outputs.skip != 'true'
         run: >
           gradle --no-daemon assembleRelease bundleRelease
+          -PcanaanHost=${{ env.CANAAN_HOST }}
           -PversionCode=${{ github.run_number }}
           -PversionName=1.0.${{ github.run_number }}
 
       - name: Vérification
+        if: steps.host.outputs.skip != 'true'
         id: check
         run: |
           set -euo pipefail
@@ -104,6 +114,7 @@ jobs:
           PY
 
       - name: Publication
+        if: steps.host.outputs.skip != 'true' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           KIND: ${{ steps.signing.outputs.kind }}
@@ -140,6 +151,7 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v4
+        if: steps.host.outputs.skip != 'true'
         with:
           name: canaan-android-${{ github.run_number }}
           path: |
