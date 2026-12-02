@@ -1,0 +1,149 @@
+name: Application Android CANAAN
+
+# Construit l'application Android (APK à installer + AAB pour Google Play) à chaque modification,
+# puis la publie dans « Releases » : https://github.com/<compte>/<dépôt>/releases/latest
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BUILD_TOOLS: "36.0.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Adresse du site
+        run: |
+          host=$(sed -n 's/^canaanHost=//p' gradle.properties | tr -d '[:space:]')
+          if [ -z "$host" ] || [ "$host" = "A_RENSEIGNER" ]; then
+            echo "::error::Renseignez l'adresse publiée du site CANAAN (canaanHost) dans gradle.properties."
+            exit 1
+          fi
+          echo "CANAAN_HOST=$host" >> "$GITHUB_ENV"
+
+      - name: Clé de signature
+        id: signing
+        env:
+          SIGNING_KEY: ${{ secrets.CANAAN_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          ks="$RUNNER_TEMP/canaan.p12"
+          if [ -n "${SIGNING_KEY}" ]; then
+            # Secret du dépôt : clé officielle (la même pour toutes les mises à jour).
+            pass=$(printf '%s' "$SIGNING_KEY" | base64 -d | python3 -c '
+          import base64, json, sys
+          data = json.load(sys.stdin)
+          open(sys.argv[1], "wb").write(base64.b64decode(data["keystore"]))
+          print(data["password"])' "$ks")
+            echo "::add-mask::$pass"
+            echo "kind=officielle" >> "$GITHUB_OUTPUT"
+          else
+            # Pas encore de secret : clé d'essai jetable, l'application devra être réinstallée plus tard.
+            pass=$(openssl rand -hex 24)
+            echo "::add-mask::$pass"
+            keytool -genkeypair -keystore "$ks" -storetype PKCS12 -storepass "$pass" -keypass "$pass" \
+              -alias canaan -keyalg RSA -keysize 2048 -validity 365 -dname "CN=CANAAN essai" > /dev/null
+            echo "kind=essai" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "CANAAN_KEYSTORE_FILE=$ks"
+            echo "CANAAN_KEYSTORE_PASSWORD=$pass"
+          } >> "$GITHUB_ENV"
+
+      - name: Construction
+        run: >
+          gradle --no-daemon assembleRelease bundleRelease
+          -PversionCode=${{ github.run_number }}
+          -PversionName=1.0.${{ github.run_number }}
+
+      - name: Vérification
+        id: check
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/aapt2" dump badging "$apk" | grep -E "^package:|targetSdkVersion|minSdkVersion"
+          target=$("$tools/aapt2" dump badging "$apk" | sed -n "s/^targetSdkVersion:'\([0-9]*\)'.*/\1/p")
+          if [ "${target:-0}" -lt 36 ]; then echo "::error::Version Android visée trop ancienne ($target)."; exit 1; fi
+          fp=$(keytool -list -v -keystore "$CANAAN_KEYSTORE_FILE" -storepass "$CANAAN_KEYSTORE_PASSWORD" -alias canaan \
+            | sed -n 's/^[[:space:]]*SHA256: //p' | head -1)
+          echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+          python3 - "$fp" <<'PY'
+          import json, sys
+          statement = [{
+              "relation": ["delegate_permission/common.handle_all_urls"],
+              "target": {"namespace": "android_app", "package_name": "bf.canaan.app",
+                         "sha256_cert_fingerprints": [sys.argv[1]]},
+          }]
+          open("assetlinks.json", "w").write(json.dumps(statement, indent=2) + "\n")
+          PY
+
+      - name: Publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ steps.signing.outputs.kind }}
+          FINGERPRINT: ${{ steps.check.outputs.fingerprint }}
+        run: |
+          set -euo pipefail
+          version="1.0.${{ github.run_number }}"
+          if [ "$KIND" = "officielle" ]; then
+            cp app/build/outputs/apk/release/app-release.apk CANAAN.apk
+            cp app/build/outputs/bundle/release/app-release.aab CANAAN.aab
+            cat > notes.md <<NOTES
+          Application Android CANAAN $version, signée avec la clé officielle.
+
+          - Installer : télécharger **CANAAN.apk** sur le téléphone puis l'ouvrir.
+          - Android visé : 16 (API 36). Android minimum : 6.0.
+          - Site ouvert : https://$CANAAN_HOST
+          - Empreinte du certificat (SHA-256) : \`$FINGERPRINT\`
+          - **assetlinks.json** : à placer sur le site dans \`/.well-known/assetlinks.json\` pour l'affichage plein écran.
+          - **CANAAN.aab** : fichier pour Google Play, si l'application y est publiée un jour.
+          NOTES
+            gh release create "v$version" CANAAN.apk CANAAN.aab assetlinks.json \
+              --title "CANAAN $version" --notes-file notes.md --latest
+          else
+            cp app/build/outputs/apk/release/app-release.apk CANAAN-essai.apk
+            cat > notes.md <<NOTES
+          Version d'essai $version, signée avec une clé jetable.
+
+          Elle s'installe sans le blocage « Appli non sécurisée », mais chaque nouvelle version d'essai devra être
+          désinstallée avant d'installer la suivante. Ajoutez le secret CANAAN_SIGNING_KEY au dépôt pour obtenir la
+          version officielle (mises à jour sans désinstaller).
+          NOTES
+            gh release create "essai-$version" CANAAN-essai.apk \
+              --title "CANAAN $version (essai)" --notes-file notes.md --prerelease
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: canaan-android-${{ github.run_number }}
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/release/app-release.aab
+            assetlinks.json
+          retention-days: 30

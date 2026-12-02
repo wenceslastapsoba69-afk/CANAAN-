@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "bf.canaan.app",
+      "sha256_cert_fingerprints": [
+        "9E:87:88:1C:BF:01:0B:CE:1B:FA:82:B5:3A:9D:3D:D7:2A:74:17:38:C3:9B:C2:0B:72:97:71:F6:30:3D:87:EF"
+      ]
+    }
+  }
+]

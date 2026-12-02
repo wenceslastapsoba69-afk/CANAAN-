@@ -1,0 +1,10 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+# Clés de signature : jamais dans le dépôt (secret GitHub uniquement).
+*.p12
+*.jks
+*.keystore
+signing*.json

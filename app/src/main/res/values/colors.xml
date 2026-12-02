@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Couleurs du site (manifest.webmanifest : theme_color et background_color). -->
+    <color name="brand">#C0401F</color>
+    <color name="background">#FDFAF4</color>
+</resources>
