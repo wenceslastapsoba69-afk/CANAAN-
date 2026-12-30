@@ -38,6 +38,14 @@ Le site doit publier le fichier `docs/assetlinks.json` à l'adresse `https://<si
 (dossier `public/.well-known/` du projet web). Tant qu'il n'est pas en ligne, l'application fonctionne mais
 affiche une petite barre d'adresse en haut.
 
+## Position et alertes
+
+Le site propose « Ajouter ma position » en commandant et « Activer » pour les alertes. L'application relaie ces deux
+questions (`DelegationService`) : c'est Android qui les pose, au nom de CANAAN, seulement après l'appui de la personne.
+Rien n'est demandé à l'ouverture, et l'application ne lit jamais la position d'elle-même.
+
+Permissions : Internet, position approximative et précise, notifications. La construction s'arrête si une autre apparaît.
+
 ## Icônes
 
 Les icônes reprennent le logo du site (dégradé de la marque, « C » en Bricolage Grotesque).

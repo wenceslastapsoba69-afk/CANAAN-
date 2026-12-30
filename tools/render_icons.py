@@ -6,6 +6,7 @@ en Bricolage Grotesque gras), adapté aux formats Android :
 - icône classique (Android 7 et avant) : carré arrondi ;
 - icône adaptative (Android 8 et plus) : fond dégradé + « C » au premier plan, zone visible de 72 dp sur 108 dp ;
 - icône monochrome (Android 13, icônes à thème) : « C » seul ;
+- icône des alertes (barre d'état) : « C » seul, en blanc ;
 - image de démarrage : carré arrondi.
 
 Utilisation : python3 tools/render_icons.py [--font chemin/BricolageGrotesque.ttf]
@@ -85,6 +86,19 @@ async def shot(browser, font: Path | None, size: int, body: str) -> Image.Image:
     return Image.open(io.BytesIO(png)).convert("RGBA")
 
 
+def status_icon(letter: Image.Image, px: int) -> Image.Image:
+    """Icône des alertes dans la barre d'état : Android n'en garde que la forme. Le « C » occupe 20 dp sur 24."""
+    alpha = letter.getchannel("A")
+    alpha = alpha.crop(alpha.getbbox())
+    height = round(px * 20 / 24)
+    width = round(alpha.width * height / alpha.height)
+    mask = Image.new("L", (px, px), 0)
+    mask.paste(alpha.resize((width, height), Image.LANCZOS), ((px - width) // 2, (px - height) // 2))
+    icon = Image.new("RGBA", (px, px), (255, 255, 255, 0))
+    icon.putalpha(mask)
+    return icon
+
+
 def save(img: Image.Image, folder: str, name: str, px: int) -> None:
     out = RES / folder / name
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -107,6 +121,7 @@ async def main() -> None:
         save(legacy, f"mipmap-{density}", "ic_launcher_round.png", round(48 * scale))
         save(background, f"mipmap-{density}", "ic_launcher_background.png", round(108 * scale))
         save(letter, f"mipmap-{density}", "ic_launcher_foreground.png", round(108 * scale))
+        save(status_icon(letter, round(24 * scale)), f"drawable-{density}", "ic_alerte.png", round(24 * scale))
     # Image de démarrage : 128 dp, fournie en très haute densité (Android réduit pour les autres écrans).
     save(legacy, "drawable-xxxhdpi", "splash.png", 512)
     # Aperçu pour la page de téléchargement.
