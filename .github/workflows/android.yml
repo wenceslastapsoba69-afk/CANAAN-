@@ -113,12 +113,17 @@ jobs:
           done
           extra=$(grep -vxE 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE|ACCESS_COARSE_LOCATION|ACCESS_FINE_LOCATION|POST_NOTIFICATIONS)|bf\.canaan\.app\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION' permissions.txt || true)
           if [ -n "$extra" ]; then echo "::error::Permission inattendue : $extra"; exit 1; fi
-          # Position et alertes au nom de CANAAN : le service et ses deux fenêtres sont dans l'application.
+          # Position et alertes au nom de CANAAN : le service et ses deux fenêtres sont annoncés, et leur code est bien là.
           "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" > manifeste.txt
+          unzip -o -q "$apk" 'classes*.dex' -d code
+          for dex in code/classes*.dex; do "$tools/dexdump" "$dex"; done \
+            | sed -n "s/^ *Class descriptor *: 'L\(.*\);'$/\1/p" | tr / . > classes.txt
           for name in bf.canaan.app.DelegationService com.google.androidbrowserhelper.locationdelegation.PermissionRequestActivity \
             com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity; do
-            grep -q "\"$name\"" manifeste.txt || { echo "::error::Absent de l'application : $name."; exit 1; }
+            grep -q "\"$name\"" manifeste.txt || { echo "::error::Non annoncé par l'application : $name."; exit 1; }
+            grep -qxF "$name" classes.txt || { echo "::error::Code absent de l'application : $name."; exit 1; }
           done
+          echo "Service et fenêtres : annoncés, et leur code est dans l'application."
           fp=$(keytool -list -v -keystore "$CANAAN_KEYSTORE_FILE" -storepass "$CANAAN_KEYSTORE_PASSWORD" -alias canaan \
             | sed -n 's/^[[:space:]]*SHA256: //p' | head -1)
           echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
