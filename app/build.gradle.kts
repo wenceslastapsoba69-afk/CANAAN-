@@ -73,4 +73,6 @@ android {
 dependencies {
     // Bibliothèque officielle de Google pour les applications web installables (Trusted Web Activity).
     implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.5.0")
+    // Position du client pour le livreur : Android la demande au nom de CANAAN (DelegationService).
+    implementation("com.google.androidbrowserhelper:locationdelegation:1.1.2")
 }

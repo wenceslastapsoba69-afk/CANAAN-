@@ -106,6 +106,19 @@ jobs:
           "$tools/aapt2" dump badging "$apk" | grep -E "^package:|targetSdkVersion|minSdkVersion"
           target=$("$tools/aapt2" dump badging "$apk" | sed -n "s/^targetSdkVersion:'\([0-9]*\)'.*/\1/p")
           if [ "${target:-0}" -lt 36 ]; then echo "::error::Version Android visée trop ancienne ($target)."; exit 1; fi
+          # Permissions : celles que l'application annonce, et aucune autre qu'une bibliothèque aurait ajoutée sans le dire.
+          "$tools/aapt2" dump permissions "$apk" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sort -u | tee permissions.txt
+          for name in INTERNET ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION POST_NOTIFICATIONS; do
+            grep -qx "android.permission.$name" permissions.txt || { echo "::error::Permission absente : $name."; exit 1; }
+          done
+          extra=$(grep -vxE 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE|ACCESS_COARSE_LOCATION|ACCESS_FINE_LOCATION|POST_NOTIFICATIONS)|bf\.canaan\.app\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION' permissions.txt || true)
+          if [ -n "$extra" ]; then echo "::error::Permission inattendue : $extra"; exit 1; fi
+          # Position et alertes au nom de CANAAN : le service et ses deux fenêtres sont dans l'application.
+          "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" > manifeste.txt
+          for name in bf.canaan.app.DelegationService com.google.androidbrowserhelper.locationdelegation.PermissionRequestActivity \
+            com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity; do
+            grep -q "\"$name\"" manifeste.txt || { echo "::error::Absent de l'application : $name."; exit 1; }
+          done
           fp=$(keytool -list -v -keystore "$CANAAN_KEYSTORE_FILE" -storepass "$CANAAN_KEYSTORE_PASSWORD" -alias canaan \
             | sed -n 's/^[[:space:]]*SHA256: //p' | head -1)
           echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
