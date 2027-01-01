@@ -72,7 +72,8 @@ android {
 
 dependencies {
     // Bibliothèque officielle de Google pour les applications web installables (Trusted Web Activity).
-    implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.5.0")
+    // 2.7.3 est la dernière version qui accepte Android 6 (minSdk 23) : à partir de 2.7.4, il faut Android 7.
+    implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.7.3")
     // Position du client pour le livreur : Android la demande au nom de CANAAN (DelegationService).
     implementation("com.google.androidbrowserhelper:locationdelegation:1.1.2")
 }
